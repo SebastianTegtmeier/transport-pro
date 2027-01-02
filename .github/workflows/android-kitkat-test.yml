@@ -1,0 +1,91 @@
+name: Transport Pro Android KitKat test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/android-kitkat-test.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Prepare isolated compatibility prototype
+        shell: bash
+        run: |
+          mkdir -p /tmp/tp/app/src/main/java/at/transportpro/kitkat /tmp/tp/app/src/main/assets
+          cp index.html gefahrgut.html /tmp/tp/app/src/main/assets/
+          cat > /tmp/tp/settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+          rootProject.name = 'TransportProKitKat'
+          include ':app'
+          EOF
+          cat > /tmp/tp/app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'at.transportpro.kitkat'
+            compileSdk 34
+            defaultConfig {
+              applicationId 'at.transportpro.kitkat'
+              minSdk 19
+              targetSdk 34
+              versionCode 1
+              versionName '0.1-test'
+            }
+          }
+          EOF
+          cat > /tmp/tp/app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <application android:label="Transport Pro Test" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true">
+                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          sed -i 's/Theme.Material.NoActionBar/Theme.Holo.NoActionBar/' /tmp/tp/app/src/main/AndroidManifest.xml
+          cat > /tmp/tp/app/src/main/java/at/transportpro/kitkat/MainActivity.java <<'EOF'
+          package at.transportpro.kitkat;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+          public class MainActivity extends Activity {
+            @Override public void onCreate(Bundle b) {
+              super.onCreate(b);
+              LinearLayout layout = new LinearLayout(this);
+              layout.setOrientation(1);
+              TextView notice = new TextView(this);
+              notice.setText("Transport Pro – Offline-Kompatibilitätstest. Nicht für echte Transportdaten. Kamera, OCR, GPS und Export noch nicht freigegeben.");
+              layout.addView(notice);
+              WebView w = new WebView(this);
+              w.getSettings().setJavaScriptEnabled(true);
+              w.getSettings().setDomStorageEnabled(true);
+              w.getSettings().setAllowFileAccessFromFileURLs(false);
+              w.getSettings().setAllowUniversalAccessFromFileURLs(false);
+              w.setWebViewClient(new WebViewClient());
+              layout.addView(w,new LinearLayout.LayoutParams(-1,0,1));
+              setContentView(layout);
+              w.loadUrl("file:///android_asset/index.html");
+            }
+          }
+          EOF
+      - name: Build APK
+        run: |
+          cd /tmp/tp
+          gradle :app:assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Transport-Pro-KitKat-Test
+          path: /tmp/tp/app/build/outputs/apk/debug/app-debug.apk
